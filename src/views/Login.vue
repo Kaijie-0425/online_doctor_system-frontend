@@ -35,11 +35,11 @@
               type="password"
               show-password
               autocomplete="current-password"
-              @keyup.enter="onLogin"
+              @keyup.enter="handleLogin"
             />
           </el-form-item>
 
-          <el-button class="login-btn" type="primary" :loading="loading" @click="onLogin">
+          <el-button class="login-btn" type="primary" :loading="loading" @click="handleLogin">
             登录
           </el-button>
 
@@ -75,7 +75,83 @@ const rules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 
-const onLogin = async () => {
+/**
+ * 从登录接口响应中解析 JWT 字符串（request 已返回 response.data，不再包一层 axios）
+ */
+function extractJwtTokenFromLoginResponse(res) {
+  if (res == null) return ''
+  if (typeof res === 'string') {
+    const s = res.trim()
+    return s.length > 0 ? s : ''
+  }
+  if (typeof res !== 'object') return ''
+
+  const tryStr = (v) => (typeof v === 'string' && v.trim().length > 0 ? v.trim() : '')
+
+  const direct =
+    tryStr(res.token) ||
+    tryStr(res.accessToken) ||
+    tryStr(res.access_token) ||
+    tryStr(res.jwt) ||
+    tryStr(res.bearerToken)
+
+  if (direct) return direct
+
+  // res.data 可能是整段 JWT 字符串，也可能是嵌套对象
+  if (typeof res.data === 'string') {
+    const s = tryStr(res.data)
+    if (s) return s
+  }
+  if (res.data && typeof res.data === 'object') {
+    const nested =
+      tryStr(res.data.token) ||
+      tryStr(res.data.accessToken) ||
+      tryStr(res.data.access_token) ||
+      tryStr(res.data.jwt)
+    if (nested) return nested
+  }
+
+  return ''
+}
+
+function parseJwtPayload(token) {
+  try {
+    const parts = String(token).split('.')
+    if (parts.length < 2) return null
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const json = decodeURIComponent(
+      atob(b64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    )
+    return JSON.parse(json)
+  } catch {
+    return null
+  }
+}
+
+function persistUserContext(token, res, username) {
+  const payload = parseJwtPayload(token)
+  let role = res?.roleType ?? res?.role_type ?? res?.user?.roleType ?? res?.user?.role_type
+  if (role === undefined || role === null) {
+    role = payload?.roleType ?? payload?.role_type
+  }
+  if (role !== undefined && role !== null && String(role).trim() !== '') {
+    localStorage.setItem('roleType', String(role))
+  }
+  const realName =
+    res?.realName ??
+    res?.real_name ??
+    res?.user?.realName ??
+    res?.user?.real_name ??
+    payload?.realName ??
+    payload?.real_name
+  if (realName) localStorage.setItem('realName', realName)
+  if (username) localStorage.setItem('username', username)
+}
+
+const handleLogin = async () => {
   if (loading.value) return
   const valid = await formRef.value?.validate?.().catch(() => false)
   if (!valid) return
@@ -87,10 +163,21 @@ const onLogin = async () => {
       password: form.password
     })
 
-    // 关键契约：后端返回纯字符串 JWT Token
-    localStorage.setItem('token', res)
+    const token = extractJwtTokenFromLoginResponse(res)
+    if (!token) {
+      ElMessage.error('登录成功但未解析到 Token，请检查后端返回结构')
+      return
+    }
+
+    localStorage.setItem('token', token)
+    persistUserContext(token, res, form.username)
     ElMessage.success('登录成功')
-    router.push('/')
+
+    // 根据角色进入首要工作台，管理员直接进入用户管理
+    const role = Number(localStorage.getItem('roleType'))
+    if (role === 0) router.push('/user-manage')
+    else if (role === 1) router.push('/my-patients')
+    else router.push('/ehr')
   } finally {
     loading.value = false
   }

@@ -1,33 +1,21 @@
 <template>
   <el-container class="layout">
     <el-aside class="aside" width="260px">
-      <div class="aside-brand" @click="go('/ai-triage')">
+      <div class="aside-brand" @click="go(firstMenuPath)">
         <div class="brand-logo">
           <div class="logo-core" />
           <div class="logo-ring" />
         </div>
         <div class="brand-meta">
-          <div class="brand-name">家庭医生在线</div>
+          <div class="brand-name">家庭医生在线服务系统</div>
           <div class="brand-desc">Medical Tech Console</div>
         </div>
       </div>
 
       <el-menu class="menu" router :default-active="activePath">
-        <el-menu-item index="/ehr">
-          <span class="menu-icon menu-icon-blue" />
-          <span>健康档案</span>
-        </el-menu-item>
-        <el-menu-item index="/appointment">
-          <span class="menu-icon menu-icon-green" />
-          <span>排班挂号</span>
-        </el-menu-item>
-        <el-menu-item index="/ai-triage">
-          <span class="menu-icon menu-icon-gradient" />
-          <span>智能分诊</span>
-        </el-menu-item>
-        <el-menu-item index="/chat">
-          <span class="menu-icon menu-icon-ghost" />
-          <span>在线问诊</span>
+        <el-menu-item v-for="item in menuItems" :key="item.path" :index="item.path">
+          <span :class="['menu-icon', item.iconClass]" />
+          <span>{{ item.label }}</span>
         </el-menu-item>
       </el-menu>
 
@@ -36,6 +24,7 @@
           <span class="pulse" />
           系统状态：运行中
         </div>
+        <div class="role-hint">{{ roleLabel }}</div>
       </div>
     </el-aside>
 
@@ -50,7 +39,7 @@
           <el-dropdown trigger="click" @command="onCommand">
             <div class="user-chip">
               <span class="avatar-dot" />
-              <span class="user-text">管理员</span>
+              <span class="user-text">{{ displayName }}</span>
               <span class="chev">▾</span>
             </div>
             <template #dropdown>
@@ -70,19 +59,76 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
 const router = useRouter()
 
+function readRoleType() {
+  const raw = localStorage.getItem('roleType')
+  if (raw === null || raw === '') return 2
+  const n = Number(raw)
+  return Number.isFinite(n) ? n : 2
+}
+
+/** localStorage 中的 roleType：0 管理员 / 1 医生 / 2 居民 */
+const roleType = ref(readRoleType())
+
+onMounted(() => {
+  roleType.value = readRoleType()
+})
+
 const activePath = computed(() => route.path)
 
+const menuItems = computed(() => {
+  const r = roleType.value
+  if (r === 0) {
+    return [
+      { path: '/user-manage', label: '用户管理', iconClass: 'menu-icon-blue' },
+      { path: '/article-manage', label: '健康资讯管理', iconClass: 'menu-icon-green' }
+    ]
+  }
+  if (r === 1) {
+    return [
+      { path: '/my-patients', label: '患者档案', iconClass: 'menu-icon-blue' },
+      { path: '/my-schedule', label: '我的排班', iconClass: 'menu-icon-green' },
+      { path: '/article-manage', label: '健康资讯管理', iconClass: 'menu-icon-gradient' },
+      { path: '/chat', label: '工作站 / 在线问诊', iconClass: 'menu-icon-ghost' }
+    ]
+  }
+  return [
+    { path: '/ehr', label: '我的健康档案', iconClass: 'menu-icon-blue' },
+    { path: '/appointment', label: '预约挂号', iconClass: 'menu-icon-green' },
+    { path: '/chat', label: '在线问诊', iconClass: 'menu-icon-ghost' },
+    { path: '/ai-triage', label: '智能分诊', iconClass: 'menu-icon-gradient' },
+    { path: '/article-manage', label: '健康资讯', iconClass: 'menu-icon-blue' }
+  ]
+})
+
+const firstMenuPath = computed(() => menuItems.value[0]?.path ?? '/')
+
+const roleLabel = computed(() => {
+  const r = roleType.value
+  if (r === 0) return '当前身份：系统管理员'
+  if (r === 1) return '当前身份：社区医生'
+  return '当前身份：社区居民'
+})
+
+const displayName = computed(() => {
+  return localStorage.getItem('realName') || localStorage.getItem('username') || '用户'
+})
+
 const pageTitle = computed(() => {
-  if (route.path.startsWith('/ehr')) return '健康档案'
-  if (route.path.startsWith('/appointment')) return '排班挂号'
-  if (route.path.startsWith('/ai-triage')) return '智能分诊台'
-  if (route.path.startsWith('/chat')) return '在线问诊'
+  const p = route.path
+  if (p.startsWith('/ehr')) return '我的健康档案'
+  if (p.startsWith('/appointment')) return '预约挂号'
+  if (p.startsWith('/ai-triage')) return '智能分诊台'
+  if (p.startsWith('/chat')) return '在线问诊'
+  if (p.startsWith('/my-patients')) return '患者档案'
+  if (p.startsWith('/my-schedule')) return '我的排班'
+  if (p.startsWith('/user-manage')) return '用户管理'
+  if (p.startsWith('/article-manage')) return '健康资讯管理'
   return '主控台'
 })
 
@@ -203,6 +249,9 @@ const onCommand = (cmd) => {
 .aside-foot {
   margin-top: auto;
   padding: 12px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .status-chip {
@@ -216,6 +265,13 @@ const onCommand = (cmd) => {
   font-size: 12px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.role-hint {
+  font-size: 11px;
+  color: rgba(229, 241, 255, 0.45);
+  padding: 0 4px;
+  line-height: 1.4;
 }
 
 .pulse {

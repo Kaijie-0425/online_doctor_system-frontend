@@ -1,157 +1,197 @@
 <template>
   <div class="ehr-page">
-    <el-row :gutter="16">
-      <el-col :xs="24" :sm="24" :md="8" :lg="7">
+    <el-row :gutter="20">
+      <!-- 左侧：健康档案卡片 -->
+      <el-col :xs="24" :sm="24" :md="8">
         <el-card class="panel card-hover" shadow="hover">
           <template #header>
             <div class="card-header">
               <div class="title">
                 <el-icon><User /></el-icon>
-                <span>患者档案</span>
+                <span>我的健康档案</span>
               </div>
-              <el-tag v-if="profile?.riskLevel" :type="riskTagType(profile.riskLevel)" effect="light">
-                {{ profile.riskLevel }}
-              </el-tag>
+              <el-button
+                type="primary"
+                size="small"
+                text
+                @click="openEditDialog"
+              >
+                编辑
+              </el-button>
             </div>
           </template>
 
-          <div class="profile">
-            <el-avatar :size="64" :src="profile?.avatar" class="avatar">
-              {{ profile?.name?.slice?.(0, 1) || '患' }}
+          <!-- 头像和姓名 -->
+          <div class="profile-header">
+            <el-avatar :size="80" class="avatar">
+              {{ displayInitial }}
             </el-avatar>
-            <div class="meta">
-              <div class="name-row">
-                <div class="name">{{ profile?.name || '未命名' }}</div>
-                <el-tag size="small" type="info" effect="plain">{{ profile?.gender || '未知' }}</el-tag>
-              </div>
-              <div class="sub">
-                <span>{{ profile?.age ? `${profile.age} 岁` : '年龄未知' }}</span>
-                <span class="dot">·</span>
-                <span>{{ profile?.idNoMasked || '证件号未录入' }}</span>
+            <div class="header-meta">
+              <div class="real-name">{{ displayName }}</div>
+              <div class="status-badge">
+                <span class="badge-dot" />
+                <span class="badge-text">档案已录入</span>
               </div>
             </div>
           </div>
 
-          <el-divider />
-
-          <el-descriptions :column="1" size="small" class="desc" border>
+          <!-- 详细信息描述列表 -->
+          <el-descriptions class="profile-desc" :column="1" border>
+            <el-descriptions-item label="身份证">
+              {{ profile?.id_card || profile?.idCard || '未录入' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="出生日期">
+              {{ profile?.birthday || profile?.birthDate || '未录入' }}
+            </el-descriptions-item>
             <el-descriptions-item label="血型">
-              <span class="value">{{ profile?.bloodType || '未知' }}</span>
+              {{ profile?.blood_type || profile?.bloodType || '未录入' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="身高 (cm)">
+              {{ profile?.height || '未录入' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="体重 (kg)">
+              {{ profile?.weight || '未录入' }}
             </el-descriptions-item>
             <el-descriptions-item label="过敏史">
-              <span class="value">{{ profile?.allergy || '无' }}</span>
-            </el-descriptions-item>
-            <el-descriptions-item label="慢病史">
-              <span class="value">{{ profile?.chronic || '无' }}</span>
+              {{ profile?.allergies || profile?.allergyHistory || '未录入' }}
             </el-descriptions-item>
             <el-descriptions-item label="紧急联系人">
-              <span class="value">{{ profile?.emergencyContact || '未设置' }}</span>
-            </el-descriptions-item>
-            <el-descriptions-item label="联系电话">
-              <span class="value">{{ profile?.phoneMasked || '未录入' }}</span>
-            </el-descriptions-item>
-            <el-descriptions-item label="最近更新">
-              <span class="value">{{ profile?.updatedAt || '—' }}</span>
+              {{ profile?.emergency_contact_name || profile?.emergencyContactName || '未录入' }}
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
       </el-col>
 
-      <el-col :xs="24" :sm="24" :md="16" :lg="17">
+      <!-- 右侧：就诊记录时间轴 -->
+      <el-col :xs="24" :sm="24" :md="16">
         <el-card class="panel card-hover" shadow="hover">
           <template #header>
             <div class="card-header">
               <div class="title">
                 <el-icon><Document /></el-icon>
-                <span>健康档案总览</span>
+                <span>历史就诊/挂号记录</span>
               </div>
-              <div class="hint">接口异常时将自动使用 Mock 数据兜底展示</div>
             </div>
           </template>
 
-          <el-tabs v-model="activeTab" class="tabs">
-            <el-tab-pane label="就诊记录" name="visits">
-              <div class="tab-body">
-                <el-skeleton v-if="loading" :rows="6" animated />
-                <el-empty v-else-if="visitList.length === 0" description="暂无就诊记录" />
-                <el-timeline v-else class="timeline">
-                  <el-timeline-item
-                    v-for="item in visitList"
-                    :key="item.id"
-                    :timestamp="item.date"
-                    :type="timelineType(item.level)"
-                    :hollow="true"
-                  >
-                    <el-card class="visit-card" shadow="never">
-                      <div class="visit-top">
-                        <div class="visit-title">
-                          <span class="dept">{{ item.department }}</span>
-                          <el-tag size="small" effect="plain" :type="visitTagType(item.level)">
-                            {{ item.level }}
-                          </el-tag>
-                        </div>
-                        <div class="doctor">{{ item.doctor }} · {{ item.hospital }}</div>
-                      </div>
-                      <div class="visit-content">
-                        <div class="line">
-                          <span class="k">主诉</span>
-                          <span class="v">{{ item.complaint }}</span>
-                        </div>
-                        <div class="line">
-                          <span class="k">诊断</span>
-                          <span class="v">{{ item.diagnosis }}</span>
-                        </div>
-                        <div class="line">
-                          <span class="k">处置</span>
-                          <span class="v">{{ item.plan }}</span>
-                        </div>
-                      </div>
-                    </el-card>
-                  </el-timeline-item>
-                </el-timeline>
-              </div>
-            </el-tab-pane>
-
-            <el-tab-pane label="体征趋势" name="vitals">
-              <div class="tab-body">
-                <el-skeleton v-if="loading" :rows="6" animated />
-                <el-empty v-else-if="vitalList.length === 0" description="暂无体征数据" />
-                <el-table v-else :data="vitalList" height="420" class="table" stripe>
-                  <el-table-column prop="date" label="日期" width="130" />
-                  <el-table-column label="血压(mmHg)" min-width="160">
-                    <template #default="{ row }">
-                      <span class="bp">
-                        <span class="bp-s">{{ row.sbp }}</span>
-                        <span class="sep">/</span>
-                        <span class="bp-d">{{ row.dbp }}</span>
-                      </span>
-                      <el-tag v-if="row.bpLevel" size="small" class="ml8" :type="bpTagType(row.bpLevel)" effect="light">
-                        {{ row.bpLevel }}
-                      </el-tag>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="血糖(mmol/L)" min-width="150">
-                    <template #default="{ row }">
-                      <span :class="['glucose', glucoseClass(row.glucoseLevel)]">{{ row.glucose }}</span>
-                      <el-tag
-                        v-if="row.glucoseLevel"
-                        size="small"
-                        class="ml8"
-                        :type="glucoseTagType(row.glucoseLevel)"
-                        effect="light"
-                      >
-                        {{ row.glucoseLevel }}
-                      </el-tag>
-                    </template>
-                  </el-table-column>
-                  <el-table-column prop="note" label="备注" min-width="220" show-overflow-tooltip />
-                </el-table>
-              </div>
-            </el-tab-pane>
-          </el-tabs>
+          <div class="records-body">
+            <el-skeleton v-if="recordsLoading" :rows="6" animated />
+            <el-empty v-else-if="recordsList.length === 0" description="暂无历史记录" />
+            <el-timeline v-else class="records-timeline">
+              <el-timeline-item
+                v-for="item in recordsList"
+                :key="item.id ?? JSON.stringify(item)"
+                :timestamp="formatRecordTime(item)"
+                placement="top"
+                type="primary"
+              >
+                <el-card class="record-card" shadow="never">
+                  <div class="record-title">
+                    <span class="dept-name">
+                      {{ item.department || item.deptName || '—' }}
+                    </span>
+                    <el-tag
+                      v-if="item.status"
+                      size="small"
+                      effect="plain"
+                      :type="getRecordStatusType(item.status)"
+                    >
+                      {{ item.status }}
+                    </el-tag>
+                  </div>
+                  <div class="record-doctor">
+                    {{ item.doctorName || item.doctor || '医生信息未录入' }}
+                  </div>
+                </el-card>
+              </el-timeline-item>
+            </el-timeline>
+          </div>
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 编辑档案对话框 -->
+    <el-dialog
+      v-model="editDialogVisible"
+      title="编辑健康档案"
+      width="600px"
+      @close="resetEditForm"
+    >
+      <el-form
+        ref="editFormRef"
+        :model="editForm"
+        label-width="120px"
+        class="edit-form"
+      >
+        <el-form-item label="身份证">
+          <el-input
+            v-model="editForm.id_card"
+            placeholder="请输入身份证号"
+            maxlength="18"
+          />
+        </el-form-item>
+        <el-form-item label="出生日期">
+          <el-date-picker
+            v-model="editForm.birthday"
+            type="date"
+            placeholder="选择出生日期"
+          />
+        </el-form-item>
+        <el-form-item label="血型">
+          <el-select
+            v-model="editForm.blood_type"
+            placeholder="请选择血型"
+            clearable
+          >
+            <el-option label="O" value="O" />
+            <el-option label="A" value="A" />
+            <el-option label="B" value="B" />
+            <el-option label="AB" value="AB" />
+            <el-option label="其他" value="其他" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="身高 (cm)">
+          <el-input-number
+            v-model.number="editForm.height"
+            :min="0"
+            :max="300"
+            placeholder="请输入身高"
+          />
+        </el-form-item>
+        <el-form-item label="体重 (kg)">
+          <el-input-number
+            v-model.number="editForm.weight"
+            :min="0"
+            :max="500"
+            placeholder="请输入体重"
+          />
+        </el-form-item>
+        <el-form-item label="过敏史">
+          <el-input
+            v-model="editForm.allergies"
+            type="textarea"
+            placeholder="请输入过敏史（如无则留空）"
+            rows="3"
+            maxlength="200"
+            show-word-limit
+          />
+        </el-form-item>
+        <el-form-item label="紧急联系人">
+          <el-input
+            v-model="editForm.emergency_contact_name"
+            placeholder="请输入紧急联系人或信息"
+            maxlength="100"
+          />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitEditForm" :loading="submitLoading">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -159,150 +199,136 @@
 import { computed, onMounted, ref } from 'vue'
 import request from '@/utils/request'
 import { Document, User } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 
-const activeTab = ref('visits')
-const loading = ref(false)
-
+// 档案数据
 const profile = ref(null)
-const visitList = ref([])
-const vitalList = ref([])
+const recordsList = ref([])
 
-const mockProfile = () => ({
-  avatar: '',
-  name: '李小雨',
-  gender: '女',
-  age: 28,
-  idNoMasked: '1101********1234',
-  bloodType: 'O',
-  allergy: '青霉素（轻度皮疹）',
-  chronic: '无',
-  emergencyContact: '李先生（父亲）',
-  phoneMasked: '138****8842',
-  updatedAt: new Date().toLocaleString(),
-  riskLevel: '低风险'
+// 加载状态
+const recordsLoading = ref(false)
+
+// 编辑对话框
+const editDialogVisible = ref(false)
+const submitLoading = ref(false)
+const editFormRef = ref(null)
+
+const editForm = ref({
+  id_card: '',
+  birthday: '',
+  blood_type: '',
+  height: null,
+  weight: null,
+  allergies: '',
+  emergency_contact_name: ''
 })
 
-const mockVisits = () => [
-  {
-    id: 'v1',
-    date: '2026-03-18 10:20',
-    hospital: '社区卫生服务中心',
-    department: '全科门诊',
-    doctor: '王医生',
-    complaint: '咳嗽 3 天，夜间加重',
-    diagnosis: '上呼吸道感染',
-    plan: '对症治疗 + 多饮水 + 复诊观察',
-    level: '普通'
-  },
-  {
-    id: 'v2',
-    date: '2026-01-02 15:40',
-    hospital: '市人民医院',
-    department: '消化内科',
-    doctor: '赵医生',
-    complaint: '反酸、烧心',
-    diagnosis: '胃食管反流病（疑）',
-    plan: 'PPI 治疗 2 周，必要时胃镜检查',
-    level: '重点'
-  },
-  {
-    id: 'v3',
-    date: '2025-11-08 09:05',
-    hospital: '社区卫生服务中心',
-    department: '健康管理',
-    doctor: '张医生',
-    complaint: '年度体检随访',
-    diagnosis: '健康状态良好',
-    plan: '建议规律运动 + 控糖控盐',
-    level: '普通'
-  }
-]
+// 计算属性：显示的名字（优先使用localStorage中的username）
+const displayName = computed(() => {
+  // 优先从localStorage获取username
+  const storedUsername = localStorage.getItem('username')
+  if (storedUsername) return storedUsername
 
-const mockVitals = () => [
-  { id: 't1', date: '2026-03-29', sbp: 118, dbp: 76, bpLevel: '正常', glucose: 5.2, glucoseLevel: '正常', note: '空腹' },
-  { id: 't2', date: '2026-03-26', sbp: 126, dbp: 84, bpLevel: '偏高', glucose: 6.3, glucoseLevel: '偏高', note: '晚餐后 2h' },
-  { id: 't3', date: '2026-03-22', sbp: 132, dbp: 88, bpLevel: '偏高', glucose: 5.6, glucoseLevel: '正常', note: '空腹' },
-  { id: 't4', date: '2026-03-18', sbp: 116, dbp: 74, bpLevel: '正常', glucose: 5.1, glucoseLevel: '正常', note: '空腹' },
-  { id: 't5', date: '2026-03-14', sbp: 124, dbp: 82, bpLevel: '偏高', glucose: 5.8, glucoseLevel: '正常', note: '空腹' }
-]
+  // 其次从profile中获取
+  if (!profile.value) return '用户'
+  return profile.value.userName || profile.value.real_name || profile.value.realName || '用户'
+})
 
-function normalizeProfile(data) {
-  if (!data || typeof data !== 'object') return mockProfile()
-  return {
-    ...mockProfile(),
-    ...data
-  }
-}
+// 计算属性：头像首字母
+const displayInitial = computed(() => {
+  const name = displayName.value
+  if (!name || name === '用户') return '患'
+  return String(name).slice(0, 1)
+})
 
-function normalizeList(arr, fallbackFn) {
-  return Array.isArray(arr) ? arr : fallbackFn()
-}
-
-async function loadEhr() {
-  loading.value = true
+// 获取档案
+async function loadProfile() {
   try {
-    const res = await request.get('/api/ehr/profile')
-    // 后端可能返回：{ profile, visits, vitals } 或者直接是一坨字段
-    if (res && typeof res === 'object' && ('profile' in res || 'visits' in res || 'vitals' in res)) {
-      profile.value = normalizeProfile(res.profile)
-      visitList.value = normalizeList(res.visits, mockVisits)
-      vitalList.value = normalizeList(res.vitals, mockVitals)
-    } else {
-      profile.value = normalizeProfile(res)
-      visitList.value = mockVisits()
-      vitalList.value = mockVitals()
-    }
-  } catch (e) {
-    profile.value = mockProfile()
-    visitList.value = mockVisits()
-    vitalList.value = mockVitals()
-  } finally {
-    loading.value = false
+    const res = await request.get('/api/ehr/profile/my')
+    profile.value = res.data || res
+  } catch (err) {
+    console.error('获取档案失败:', err)
+    profile.value = null
   }
 }
 
+// 获取历史记录
+async function loadRecords() {
+  recordsLoading.value = true
+  try {
+    const res = await request.get('/api/patient/records/my')
+    recordsList.value = Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : [])
+  } catch (err) {
+    console.error('获取历史记录失败:', err)
+    recordsList.value = []
+  } finally {
+    recordsLoading.value = false
+  }
+}
+
+// 打开编辑对话框
+function openEditDialog() {
+  if (profile.value) {
+    editForm.value = {
+      id_card: profile.value.id_card || profile.value.idCard || '',
+      birthday: profile.value.birthday || profile.value.birthDate || '',
+      blood_type: profile.value.blood_type || profile.value.bloodType || '',
+      height: profile.value.height || null,
+      weight: profile.value.weight || null,
+      allergies: profile.value.allergies || profile.value.allergyHistory || '',
+      emergency_contact_name: profile.value.emergency_contact_name || profile.value.emergencyContact || ''
+    }
+  }
+  editDialogVisible.value = true
+}
+
+// 重置表单
+function resetEditForm() {
+  editForm.value = {
+    id_card: '',
+    birthday: '',
+    blood_type: '',
+    height: null,
+    weight: null,
+    allergies: '',
+    emergency_contact_name: ''
+  }
+}
+
+// 提交编辑
+async function submitEditForm() {
+  submitLoading.value = true
+  try {
+    await request.post('/api/ehr/profile/my', editForm.value)
+    ElMessage.success('档案更新成功')
+    editDialogVisible.value = false
+    // 重新加载档案
+    await loadProfile()
+  } catch (err) {
+    console.error('更新档案失败:', err)
+  } finally {
+    submitLoading.value = false
+  }
+}
+
+// 格式化记录时间
+function formatRecordTime(item) {
+  return item.visitTime || item.visit_time || item.appointmentTime || item.createTime || '—'
+}
+
+// 获取记录状态的标签类型
+function getRecordStatusType(status) {
+  if (!status) return 'info'
+  if (status.includes('已完成') || status.includes('已就诊')) return 'success'
+  if (status.includes('已取消') || status.includes('未就诊')) return 'info'
+  return 'warning'
+}
+
+// 页面挂载时加载数据
 onMounted(() => {
-  loadEhr()
+  loadProfile()
+  loadRecords()
 })
-
-const riskTagType = (level) => {
-  if (level === '高风险') return 'danger'
-  if (level === '中风险') return 'warning'
-  return 'success'
-}
-
-const timelineType = (level) => {
-  if (level === '重点') return 'warning'
-  if (level === '急诊') return 'danger'
-  return 'primary'
-}
-
-const visitTagType = (level) => {
-  if (level === '急诊') return 'danger'
-  if (level === '重点') return 'warning'
-  return 'info'
-}
-
-const bpTagType = (level) => {
-  if (level === '偏高') return 'warning'
-  if (level === '偏低') return 'info'
-  if (level === '异常') return 'danger'
-  return 'success'
-}
-
-const glucoseTagType = (level) => {
-  if (level === '偏高') return 'warning'
-  if (level === '偏低') return 'info'
-  if (level === '异常') return 'danger'
-  return 'success'
-}
-
-const glucoseClass = (level) => {
-  if (level === '偏高') return 'glucose-high'
-  if (level === '偏低') return 'glucose-low'
-  if (level === '异常') return 'glucose-abnormal'
-  return 'glucose-ok'
-}
 </script>
 
 <style scoped>
@@ -339,142 +365,141 @@ const glucoseClass = (level) => {
   font-weight: 800;
   color: #0f172a;
 }
-.hint {
-  color: #64748b;
-  font-size: 12px;
-}
 
-.profile {
+/* 左侧档案卡片样式 */
+.profile-header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
 }
+
 .avatar {
   background: radial-gradient(circle at 30% 30%, rgba(64, 158, 255, 0.45), rgba(64, 158, 255, 0.12));
-}
-.meta {
-  flex: 1;
-  min-width: 0;
-}
-.name-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.name {
-  font-size: 18px;
-  font-weight: 900;
-  color: #0f172a;
-}
-.sub {
-  margin-top: 4px;
-  color: #64748b;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dot {
-  margin: 0 6px;
+  color: #fff;
+  font-weight: 800;
+  font-size: 28px;
+  flex-shrink: 0;
 }
 
-.desc :deep(.el-descriptions__label) {
-  width: 110px;
-  color: #334155;
-  font-weight: 700;
-  background: #f8fafc;
+.header-meta {
+  flex: 1;
 }
-.value {
+
+.real-name {
+  font-size: 20px;
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 12px;
+  background: rgba(103, 194, 58, 0.08);
+  border-radius: 12px;
+  font-size: 12px;
+  color: #67c23a;
+}
+
+.badge-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #67c23a;
+}
+
+.badge-text {
+  font-weight: 600;
+}
+
+.profile-desc {
+  margin-bottom: 0;
+}
+
+.profile-desc :deep(.el-descriptions__header) {
+  margin-bottom: 0;
+}
+
+.profile-desc :deep(.el-descriptions__body) {
+  margin-top: 0;
+}
+
+.profile-desc :deep(.el-descriptions-item__label) {
+  color: #64748b;
+  font-weight: 700;
+  font-size: 13px;
+  width: 100px;
+}
+
+.profile-desc :deep(.el-descriptions-item__content) {
   color: #0f172a;
   font-weight: 600;
 }
 
-.tabs :deep(.el-tabs__item) {
-  font-weight: 700;
-}
-.tab-body {
-  padding-top: 8px;
+/* 右侧记录卡片样式 */
+.records-body {
+  padding-top: 4px;
+  min-height: 300px;
 }
 
-.timeline {
-  padding: 2px 2px 2px 4px;
+.records-timeline {
+  padding: 4px 0;
 }
-.visit-card {
+
+.record-card {
   border-radius: 12px;
   border: 1px solid rgba(15, 23, 42, 0.06);
   background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+  padding: 14px !important;
 }
-.visit-top {
+
+.record-card :deep(.el-card__body) {
+  padding: 0;
+}
+
+.record-title {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-.visit-title {
-  display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   font-weight: 800;
   color: #0f172a;
-}
-.dept {
-  letter-spacing: 0.2px;
-}
-.doctor {
-  color: #64748b;
-  font-size: 12px;
-  margin-top: 2px;
-}
-.visit-content {
-  margin-top: 10px;
-  display: grid;
-  gap: 8px;
-}
-.line {
-  display: grid;
-  grid-template-columns: 44px 1fr;
-  gap: 10px;
-}
-.k {
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 700;
-}
-.v {
-  color: #0f172a;
-  font-weight: 600;
-  line-height: 1.55;
+  margin-bottom: 8px;
 }
 
-.table {
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(15, 23, 42, 0.06);
+.dept-name {
+  letter-spacing: 0.2px;
+  font-size: 15px;
 }
-.bp {
-  font-weight: 900;
-  color: #0f172a;
+
+.record-doctor {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
 }
-.sep {
-  margin: 0 3px;
-  color: #94a3b8;
+
+/* 编辑表单样式 */
+.edit-form {
+  margin-top: 12px;
 }
-.ml8 {
-  margin-left: 8px;
+
+.edit-form :deep(.el-form-item) {
+  margin-bottom: 18px;
 }
-.glucose {
-  font-weight: 900;
+
+.edit-form :deep(.el-input__wrapper) {
+  border-color: rgba(15, 23, 42, 0.12);
 }
-.glucose-ok {
-  color: #16a34a;
-}
-.glucose-high {
-  color: #d97706;
-}
-.glucose-low {
-  color: #0ea5e9;
-}
-.glucose-abnormal {
-  color: #dc2626;
+
+.edit-form :deep(.el-input:hover .el-input__wrapper) {
+  border-color: #409eff;
 }
 </style>

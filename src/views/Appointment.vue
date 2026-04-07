@@ -6,74 +6,81 @@
           <el-icon><Calendar /></el-icon>
         </div>
         <div class="head-text">
-          <div class="head-title">专家排班与在线挂号</div>
-          <div class="head-sub">选择专家，确认挂号后将自动扣减号源并刷新列表</div>
+          <div class="head-title">预约挂号</div>
+          <div class="head-sub">选择排班，确认预约后将按 scheduleId 挂号并刷新列表</div>
         </div>
       </div>
       <div class="head-right">
-        <el-button :loading="loading" type="primary" plain @click="loadDoctors">
+        <el-button :loading="loading" type="primary" plain @click="loadSchedules">
           <el-icon class="mr6"><Refresh /></el-icon>
           刷新
         </el-button>
       </div>
     </div>
 
-    <el-row :gutter="16">
-      <el-col
-        v-for="doc in doctorList"
-        :key="doc.id"
-        :xs="24"
-        :sm="12"
-        :md="8"
-        :lg="6"
-        class="col"
-      >
-        <el-card class="doctor-card card-hover" shadow="hover">
-          <div class="doc-top">
-            <el-avatar :size="52" :src="doc.avatar" class="doc-avatar">
-              {{ doc.name?.slice?.(0, 1) || '医' }}
-            </el-avatar>
-            <div class="doc-meta">
-              <div class="doc-name">
-                <span class="name">{{ doc.name }}</span>
-                <el-tag size="small" effect="plain" type="info">{{ doc.title }}</el-tag>
+    <el-skeleton :loading="loading" animated>
+      <template #template>
+        <el-row :gutter="16">
+          <el-col v-for="n in 4" :key="n" :xs="24" :sm="12" :md="8" :lg="6" class="col">
+            <el-skeleton-item variant="rect" style="height: 220px; border-radius: 14px" />
+          </el-col>
+        </el-row>
+      </template>
+      <el-row :gutter="16">
+        <el-col
+          v-for="item in scheduleList"
+          :key="item.scheduleId"
+          :xs="24"
+          :sm="12"
+          :md="8"
+          :lg="6"
+          class="col"
+        >
+          <el-card class="schedule-card card-hover" shadow="hover">
+            <div class="card-top">
+              <div class="doctor">
+                <div class="doctor-name">{{ item.doctorName || '医生' }}</div>
+                <div class="doctor-sub">排班编号：{{ item.scheduleId }}</div>
               </div>
-              <div class="doc-dept">
-                <el-icon class="dept-icon"><OfficeBuilding /></el-icon>
-                <span>{{ doc.department }}</span>
+              <el-tag :type="shiftTagType(item.shiftType)" effect="light">
+                {{ shiftText(item.shiftType) }}
+              </el-tag>
+            </div>
+
+            <div class="card-mid">
+              <div class="info-row">
+                <span class="k">日期</span>
+                <span class="v">{{ item.scheduleDate || '—' }}</span>
+              </div>
+              <div class="info-row">
+                <span class="k">剩余号源</span>
+                <span class="v">
+                  <el-tag :type="capacityTagType(item.availableCapacity)" effect="light" class="cap-tag">
+                    {{ item.availableCapacity }}
+                  </el-tag>
+                </span>
               </div>
             </div>
-          </div>
 
-          <div class="doc-mid">
-            <div class="mid-row">
-              <span class="k">擅长</span>
-              <span class="v">{{ doc.specialty || '全科常见病、慢病管理、健康咨询' }}</span>
+            <div class="card-bottom">
+              <div class="cap-tip" :class="{ full: item.availableCapacity <= 0 }">
+                {{ item.availableCapacity <= 0 ? '当前班次已满诊' : '可预约' }}
+              </div>
+              <el-button
+                type="primary"
+                :disabled="item.availableCapacity <= 0 || bookingScheduleId === item.scheduleId"
+                :loading="bookingScheduleId === item.scheduleId"
+                @click="onBook(item)"
+              >
+                立即预约
+              </el-button>
             </div>
-            <div class="mid-row">
-              <span class="k">出诊</span>
-              <span class="v">{{ doc.scheduleText || '周一至周五 09:00-17:30' }}</span>
-            </div>
-          </div>
+          </el-card>
+        </el-col>
+      </el-row>
+    </el-skeleton>
 
-          <div class="doc-bottom">
-            <el-tag :type="remainingTagType(doc.remaining)" effect="light" class="remain">
-              剩余号源：{{ doc.remaining }}
-            </el-tag>
-            <el-button
-              type="primary"
-              :disabled="doc.remaining <= 0 || bookingId === doc.id"
-              :loading="bookingId === doc.id"
-              @click="onBook(doc)"
-            >
-              立即挂号
-            </el-button>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <el-empty v-if="!loading && doctorList.length === 0" description="暂无可预约专家" />
+    <el-empty v-if="!loading && scheduleList.length === 0" description="暂无可预约排班" />
   </div>
 </template>
 
@@ -81,97 +88,101 @@
 import { onMounted, ref } from 'vue'
 import request from '@/utils/request'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Calendar, OfficeBuilding, Refresh } from '@element-plus/icons-vue'
+import { Calendar, Refresh } from '@element-plus/icons-vue'
 
 const loading = ref(false)
-const bookingId = ref(null)
-const doctorList = ref([])
+const bookingScheduleId = ref(null)
+const scheduleList = ref([])
 
-const mockDoctors = () => [
-  {
-    id: 101,
-    name: '张宁',
-    department: '全科医学科',
-    title: '主任医师',
-    avatar: '',
-    remaining: 6,
-    specialty: '社区常见病、慢病随访与健康管理',
-    scheduleText: '周一/三/五 09:00-12:00'
-  },
-  {
-    id: 102,
-    name: '李然',
-    department: '心血管内科',
-    title: '副主任医师',
-    avatar: '',
-    remaining: 2,
-    specialty: '高血压、冠心病、心悸胸闷评估',
-    scheduleText: '周二/四 14:00-17:30'
-  },
-  {
-    id: 103,
-    name: '王一鸣',
-    department: '内分泌科',
-    title: '主治医师',
-    avatar: '',
-    remaining: 0,
-    specialty: '糖尿病管理、血糖波动评估与用药调整',
-    scheduleText: '周六 09:00-12:00'
-  },
-  {
-    id: 104,
-    name: '赵欣',
-    department: '呼吸与危重症医学科',
-    title: '主治医师',
-    avatar: '',
-    remaining: 4,
-    specialty: '咳嗽、哮喘、慢阻肺随访管理',
-    scheduleText: '周一至周五 10:00-16:00'
-  }
-]
-
-function normalizeDoctors(data) {
-  const list = Array.isArray(data) ? data : Array.isArray(data?.list) ? data.list : null
-  if (!list) return mockDoctors()
-  return list.map((d, idx) => ({
-    id: d.id ?? d.doctorId ?? idx,
-    name: d.name ?? d.doctorName ?? '未命名医生',
-    department: d.department ?? d.deptName ?? '未知科室',
-    title: d.title ?? d.jobTitle ?? '医师',
-    avatar: d.avatar ?? d.avatarUrl ?? '',
-    remaining: Number.isFinite(+((d.remaining ?? d.remain ?? d.left ?? d.quota) ?? 0))
-      ? +((d.remaining ?? d.remain ?? d.left ?? d.quota) ?? 0)
-      : 0,
-    specialty: d.specialty ?? d.goodAt ?? '',
-    scheduleText: d.scheduleText ?? d.schedule ?? ''
-  }))
+/**
+ * 兼容：axios 已返回 response.data；后端也可能再包一层 data / list
+ */
+function extractAppointmentListPayload(res) {
+  if (res == null) return []
+  if (Array.isArray(res)) return res
+  const inner = res.data !== undefined ? res.data : res
+  if (Array.isArray(inner)) return inner
+  if (Array.isArray(inner?.list)) return inner.list
+  if (Array.isArray(inner?.records)) return inner.records
+  if (Array.isArray(inner?.rows)) return inner.rows
+  return []
 }
 
-async function loadDoctors() {
+function normalizeSchedules(res) {
+  const list = extractAppointmentListPayload(res)
+  return list
+    .map((d, idx) => {
+      const rawScheduleId = d.scheduleId ?? d.id ?? d.sid ?? d.schedule_id
+      const scheduleId =
+        rawScheduleId === undefined || rawScheduleId === null || rawScheduleId === ''
+          ? ''
+          : String(rawScheduleId)
+      const shiftType = Number(d.shiftType ?? d.shift ?? 1)
+      const availableCapacity = Number(d.availableCapacity ?? d.available ?? d.left ?? d.remain ?? 0)
+      return {
+        ...d,
+        scheduleId,
+        doctorName: d.doctorName ?? d.name ?? d.username ?? '医生',
+        scheduleDate: d.scheduleDate ?? d.date ?? '',
+        shiftType: Number.isFinite(shiftType) ? shiftType : 1,
+        availableCapacity: Number.isFinite(availableCapacity)
+          ? Math.max(0, Math.floor(availableCapacity))
+          : 0
+      }
+    })
+    .filter((x) => x.scheduleId !== '')
+}
+
+async function loadSchedules() {
   loading.value = true
   try {
     const res = await request.get('/api/appointment/list')
-    doctorList.value = normalizeDoctors(res)
-  } catch (e) {
-    doctorList.value = mockDoctors()
+    scheduleList.value = normalizeSchedules(res)
+  } catch {
+    scheduleList.value = []
   } finally {
     loading.value = false
   }
 }
 
-function remainingTagType(n) {
-  if (n <= 0) return 'danger'
-  if (n <= 3) return 'warning'
+function shiftText(v) {
+  const n = Number(v)
+  if (n === 1) return '上午'
+  if (n === 2) return '下午'
+  if (n === 3) return '全天'
+  return '—'
+}
+
+function shiftTagType(v) {
+  const n = Number(v)
+  if (n === 1) return 'primary'
+  if (n === 2) return 'warning'
+  if (n === 3) return 'success'
+  return 'info'
+}
+
+function capacityTagType(n) {
+  const v = Number(n)
+  if (!Number.isFinite(v) || v <= 0) return 'danger'
+  if (v <= 3) return 'warning'
   return 'success'
 }
 
-async function onBook(doc) {
+async function onBook(item) {
+  const scheduleId = item?.scheduleId
+  if (scheduleId === undefined || scheduleId === null || scheduleId === '') {
+    ElMessage.error('缺少 scheduleId，无法预约')
+    return
+  }
+
   try {
     await ElMessageBox.confirm(
-      `确认对「${doc.name} · ${doc.department} · ${doc.title}」进行挂号吗？\n系统将为你锁定号源并提交预约。`,
+      `确认预约「${item.doctorName || '医生'} · ${item.scheduleDate || '—'} · ${shiftText(
+        item.shiftType
+      )}」吗？\n系统将按 scheduleId 提交挂号并刷新号源。`,
       '二次确认',
       {
-        confirmButtonText: '确认挂号',
+        confirmButtonText: '确认预约',
         cancelButtonText: '再想想',
         type: 'warning',
         draggable: true
@@ -181,20 +192,44 @@ async function onBook(doc) {
     return
   }
 
-  bookingId.value = doc.id
+  let symptomDesc = ''
   try {
-    await request.post('/api/appointment/book?doctorId=' + encodeURIComponent(doc.id))
-    ElMessage.success('挂号成功！已为你锁定号源')
-    await loadDoctors()
-  } catch (e) {
+    const res = await ElMessageBox.prompt('请简要描述本次就诊症状（用于生成问诊记录）', '补充信息', {
+      confirmButtonText: '继续预约',
+      cancelButtonText: '取消',
+      inputType: 'textarea',
+      inputPlaceholder: '例如：咳嗽 3 天、低烧、咽痛等',
+      inputAutosize: { minRows: 3, maxRows: 6 },
+      draggable: true,
+      closeOnClickModal: false
+    })
+    symptomDesc = (res?.value ?? '').trim()
+  } catch {
+    return
+  }
+
+  bookingScheduleId.value = scheduleId
+  try {
+    // 兼容两种后端绑定方式：
+    // - @RequestParam Long scheduleId（从 query 取）
+    // - @RequestBody { scheduleId }（从 JSON body 取）
+    // 兼容后端写入问诊记录时的必填字段：symptomDesc / symptom_desc（避免 NOT NULL 无默认值导致 400）
+    await request.post(
+      '/api/appointment/book',
+      { scheduleId, symptomDesc, symptom_desc: symptomDesc },
+      { params: { scheduleId, symptomDesc, symptom_desc: symptomDesc } }
+    )
+    ElMessage.success('预约成功')
+    await loadSchedules()
+  } catch {
     // request.js 已经提示过错误，这里不重复报错
   } finally {
-    bookingId.value = null
+    bookingScheduleId.value = null
   }
 }
 
 onMounted(() => {
-  loadDoctors()
+  loadSchedules()
 })
 </script>
 
@@ -262,7 +297,7 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
-.doctor-card {
+.schedule-card {
   border-radius: 14px;
   border: 1px solid rgba(15, 23, 42, 0.06);
   background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
@@ -276,42 +311,33 @@ onMounted(() => {
   box-shadow: 0 12px 34px rgba(15, 23, 42, 0.10);
 }
 
-.doc-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.doc-avatar {
-  background: radial-gradient(circle at 30% 30%, rgba(64, 158, 255, 0.45), rgba(64, 158, 255, 0.12));
-}
-.doc-meta {
-  flex: 1;
-  min-width: 0;
-}
-.doc-name {
+.card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.name {
-  font-weight: 900;
+
+.doctor {
+  min-width: 0;
+}
+.doctor-name {
+  font-weight: 950;
   color: #0f172a;
   font-size: 16px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.doc-dept {
+.doctor-sub {
   margin-top: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: #64748b;
   font-size: 12px;
-}
-.dept-icon {
-  color: #409eff;
+  font-variant-numeric: tabular-nums;
 }
 
-.doc-mid {
+.card-mid {
   margin-top: 12px;
   padding: 10px 10px;
   border-radius: 12px;
@@ -320,9 +346,9 @@ onMounted(() => {
   display: grid;
   gap: 8px;
 }
-.mid-row {
+.info-row {
   display: grid;
-  grid-template-columns: 40px 1fr;
+  grid-template-columns: 52px 1fr;
   gap: 10px;
   align-items: start;
 }
@@ -337,15 +363,24 @@ onMounted(() => {
   font-weight: 650;
   line-height: 1.55;
 }
+.cap-tag {
+  font-weight: 850;
+}
 
-.doc-bottom {
+.card-bottom {
   margin-top: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.remain {
-  font-weight: 800;
+
+.cap-tip {
+  font-size: 12px;
+  font-weight: 850;
+  color: #16a34a;
+}
+.cap-tip.full {
+  color: #ef4444;
 }
 </style>

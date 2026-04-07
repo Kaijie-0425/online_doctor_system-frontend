@@ -16,7 +16,12 @@
             </div>
           </template>
 
-          <el-skeleton v-if="loading" :rows="7" animated />
+          <el-skeleton v-if="doctorListLoading" :rows="7" animated />
+          <el-empty
+            v-else-if="doctorList.length === 0"
+            class="left-empty"
+            description="暂无可咨询医生"
+          />
           <div v-else>
             <el-card
               v-for="doc in doctorList"
@@ -28,16 +33,16 @@
             >
               <div class="doctor-row-left">
                 <el-avatar :src="doc.avatar" :size="44" class="doc-avatar">
-                  {{ doc.name?.slice?.(0, 1) || '医' }}
+                  {{ (doc.name || doc.username || '医')?.slice?.(0, 1) || '医' }}
                 </el-avatar>
                 <div class="doctor-row-meta">
                   <div class="doctor-row-name">
-                    <span>{{ doc.name }}</span>
+                    <span>{{ doc.name || doc.username || '未命名医生' }}</span>
                     <el-tag v-if="doc.title" size="mini" effect="plain" type="info">{{ doc.title }}</el-tag>
                   </div>
                   <div class="doctor-row-dept">
                     <el-icon class="dept-ico"><OfficeBuilding /></el-icon>
-                    <span>{{ doc.department }}</span>
+                    <span>{{ doc.department || doc.deptName || '—' }}</span>
                   </div>
                 </div>
               </div>
@@ -57,16 +62,18 @@
         <el-card class="panel right-panel" shadow="hover">
           <template #header>
             <div class="panel-header">
-              <div class="panel-title">
-                <el-icon><ChatLineRound /></el-icon>
-                <span>问诊聊天</span>
+              <div class="panel-title-group">
+                <div class="panel-title">
+                  <el-icon><ChatLineRound /></el-icon>
+                  <span>问诊聊天</span>
+                </div>
+                <div v-if="selectedDoctor && consultationId" class="doctor-subtitle">
+                  正在与 <strong>{{ selectedDoctor.name }}</strong> 医生问诊
+                </div>
               </div>
               <div class="status-wrap">
                 <el-tag size="small" :type="wsStatusTag.type" effect="light">
                   {{ wsStatusTag.text }}
-                </el-tag>
-                <el-tag v-if="consultationId" size="small" effect="plain">
-                  房间：{{ consultationId }}
                 </el-tag>
               </div>
             </div>
@@ -144,42 +151,12 @@ import request from '@/utils/request'
 import { ElMessage } from 'element-plus'
 import { User, ChatLineRound, OfficeBuilding } from '@element-plus/icons-vue'
 
-const loading = ref(false)
+/** 左侧医生列表加载（与问诊创建 loading 分离，避免互相覆盖） */
+const doctorListLoading = ref(false)
+/** 创建问诊房间 / 切换医生时的加载 */
+const consultationLoading = ref(false)
 
-const doctorList = ref([
-  {
-    id: 201,
-    name: '王医生',
-    title: '主任医师',
-    department: '全科医学科',
-    avatar: '',
-    online: true
-  },
-  {
-    id: 202,
-    name: '李医生',
-    title: '副主任医师',
-    department: '心血管内科',
-    avatar: '',
-    online: true
-  },
-  {
-    id: 203,
-    name: '赵医生',
-    title: '主治医师',
-    department: '内分泌科',
-    avatar: '',
-    online: false
-  },
-  {
-    id: 204,
-    name: '张医生',
-    title: '主治医师',
-    department: '呼吸内科',
-    avatar: '',
-    online: true
-  }
-])
+const doctorList = ref([])
 
 const selectedDoctorId = ref(null)
 const selectedDoctor = computed(() => doctorList.value.find((d) => String(d.id) === String(selectedDoctorId.value)) || null)
@@ -288,6 +265,50 @@ function scrollToBottom() {
   })
 }
 
+/**
+ * 兼容后端：直接返回数组、或 { data } / { list } / 嵌套在 res.data 内
+ */
+function extractDoctorListFromResponse(res) {
+  if (res == null) return []
+  if (Array.isArray(res)) return res
+  const inner = res.data !== undefined ? res.data : res
+  if (Array.isArray(inner)) return inner
+  if (Array.isArray(inner?.list)) return inner.list
+  if (Array.isArray(inner?.records)) return inner.records
+  if (Array.isArray(inner?.rows)) return inner.rows
+  return []
+}
+
+function mapDoctorItem(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = raw.id ?? raw.doctorId
+  if (id == null) return null
+  return {
+    ...raw,
+    id,
+    name: raw.name ?? raw.username ?? '未命名医生',
+    username: raw.username,
+    department: raw.department ?? raw.deptName ?? '—',
+    deptName: raw.deptName,
+    title: raw.title ?? raw.jobTitle ?? '',
+    avatar: raw.avatar ?? raw.avatarUrl ?? '',
+    online: raw.online !== undefined ? Boolean(raw.online) : true
+  }
+}
+
+async function fetchDoctorList() {
+  doctorListLoading.value = true
+  try {
+    const res = await request.get('/api/doctor/list')
+    const rows = extractDoctorListFromResponse(res)
+    doctorList.value = rows.map(mapDoctorItem).filter(Boolean)
+  } catch {
+    doctorList.value = []
+  } finally {
+    doctorListLoading.value = false
+  }
+}
+
 function clearWsAndTimer() {
   shouldReconnect.value = false
   manualClose.value = true
@@ -303,9 +324,11 @@ function clearWsAndTimer() {
 
 function scheduleReconnect() {
   if (!shouldReconnect.value || !consultationId.value) return
-  if (reconnectAttempts.value >= 8) {
+  if (reconnectAttempts.value >= 5) {
     wsStatus.value = 'disconnected'
-    ElMessage.warning('连接已多次尝试仍失败，请稍后再试')
+    ElMessage.error('连接失败已达上限，请检查后端服务或联系管理员')
+    console.error('WebSocket 重连达到最大次数，停止重连')
+    shouldReconnect.value = false  // 阻止继续重连
     return
   }
 
@@ -313,7 +336,11 @@ function scheduleReconnect() {
   const attempt = reconnectAttempts.value
   reconnectAttempts.value += 1
 
-  const delay = Math.min(10000, 800 * 2 ** attempt + Math.floor(Math.random() * 200))
+  // 指数退避：第1次500ms，第2次2000ms，第3次4500ms...
+  const delay = Math.min(8000, 500 * (attempt + 1) + Math.floor(Math.random() * 300))
+  ElMessage.info(`${delay / 1000}秒后进行第 ${attempt + 1} 次重连...`)
+  console.warn(`计划第 ${attempt + 1} 次 WebSocket 重连，延迟 ${delay}ms`)
+
   reconnectTimer.value = setTimeout(() => {
     connectWs()
   }, delay)
@@ -325,15 +352,21 @@ function connectWs() {
 
   manualClose.value = false
   wsStatus.value = 'connecting'
-  const token = localStorage.getItem('token') || ''
-  const wsUrl = 'ws://localhost:8080/api/ws/chat/' + consultationId.value + '/' + token
+
+  // 获取 token，并移除 'Bearer ' 前缀（如果存在）
+  let token = localStorage.getItem('token') || ''
+  if (token.startsWith('Bearer ')) {
+    token = token.replace('Bearer ', '')
+  }
+
+  const wsUrl = `ws://localhost:8080/api/ws/chat/${consultationId.value}/${token}`
 
   let ws = null
   try {
     ws = new WebSocket(wsUrl)
   } catch (e) {
     wsStatus.value = 'disconnected'
-    ElMessage.error('WebSocket 创建失败')
+    ElMessage.error('WebSocket 创建失败，请检查网络和服务器状态')
     scheduleReconnect()
     return
   }
@@ -343,12 +376,15 @@ function connectWs() {
   ws.onopen = () => {
     wsStatus.value = 'connected'
     reconnectAttempts.value = 0
-    // 刷新队列消息
+    ElMessage.success(`已连接到 ${selectedDoctor.value?.name || '医生'}，可以开始问诊了`)
+    // 刷新队列消息（重连后自动发送之前未发出的消息）
     const q = sendQueue.value.splice(0)
     for (const item of q) {
       try {
         wsRef.value?.send(item)
-      } catch {}
+      } catch (e) {
+        console.error('队列消息发送失败:', e)
+      }
     }
     scrollToBottom()
   }
@@ -370,8 +406,9 @@ function connectWs() {
         })
       }
       scrollToBottom()
-    } catch {
+    } catch (parseError) {
       // 后端可能返回纯文本（非 JSON），兜底显示
+      console.warn('消息解析失败，尝试作为纯文本处理:', parseError)
       pushMessage({
         content: String(event.data),
         isMe: false,
@@ -381,23 +418,31 @@ function connectWs() {
     }
   }
 
-  ws.onerror = () => {
-    // onerror 通常后面会触发 onclose，这里只做轻提示
+  ws.onerror = (error) => {
+    // onerror 通常后面会触发 onclose，这里做日志记录
+    console.error('WebSocket 错误:', error)
+    if (wsStatus.value === 'connected') {
+      ElMessage.warning('连接发生错误，正在尝试重新连接...')
+    }
     if (wsStatus.value !== 'connected') wsStatus.value = 'reconnecting'
   }
 
   ws.onclose = () => {
-    wsRef.value = null
+    if (wsRef.value) {
+      wsRef.value = null
+    }
     if (manualClose.value) {
       wsStatus.value = 'disconnected'
       return
     }
+    // 自动重连逻辑
     scheduleReconnect()
   }
 }
 
 async function onSelectDoctor(doc) {
   if (!doc) return
+  if (consultationLoading.value) return
   if (doc.online === false) {
     ElMessage.warning('该医生当前离线，请选择其他医生')
     return
@@ -412,41 +457,47 @@ async function onSelectDoctor(doc) {
   draft.value = ''
   shouldReconnect.value = true
 
-  loading.value = true
+  consultationLoading.value = true
   try {
-    const res = await request.post('/api/consultation/start?doctorId=' + encodeURIComponent(doc.id))
+    // 调用接口创建或获取问诊房间，成功获取 roomId
+    const res = await request.post(`/api/consultation/start?doctorId=${encodeURIComponent(doc.id)}`)
     const cid =
       res?.consultationId ??
-      res?.id ??
       res?.roomId ??
+      res?.id ??
       (typeof res === 'string' || typeof res === 'number' ? res : null)
 
     if (!cid) {
-      throw new Error('consultationId 为空')
+      throw new Error('后端未返回有效的 roomId 或 consultationId')
     }
 
     consultationId.value = cid
 
-    // 可选：展示一条“系统提示”让演示更像真实产品
+    // 显示系统提示，告知用户已进入房间
     pushMessage({
-      content: `已为你创建/获取问诊房间，正在连接中...`,
+      content: `已为你创建/获取问诊房间，正在建立 WebSocket 连接...`,
       isMe: false,
       time: formatTime()
     })
 
+    // 立刻初始化 WebSocket 连接
     connectWs()
-  } catch (e) {
+  } catch (err) {
     wsStatus.value = 'disconnected'
     shouldReconnect.value = false
-    ElMessage.warning('咨询房间创建失败，已使用演示模式')
+    ElMessage.error(`无法连接医生（${err.message}），请检查网络和后端服务`)
 
-    // 演示模式：给一段模拟消息，让页面可用且不白屏
-    consultationId.value = 'demo_' + Date.now()
-    pushMessage({ content: '（演示模式）请检查网络与后端 WebSocket 是否已启动。', isMe: false, time: formatTime() })
-    pushMessage({ content: '你好！请描述你的症状与持续时间。', isMe: false, time: formatTime(Date.now() + 2000) })
+    // 演示模式降级：允许页面继续可用，但提示用户异常
+    consultationId.value = `demo_${Date.now()}`
     wsStatus.value = 'disconnected'
+    pushMessage({
+      content: '系统提示：连接异常。请确保后端服务已启动，WebSocket 端口已开放。',
+      isMe: false,
+      time: formatTime()
+    })
+    console.error('问诊房间创建失败:', err)
   } finally {
-    loading.value = false
+    consultationLoading.value = false
     scrollToBottom()
   }
 }
@@ -460,18 +511,21 @@ async function onSend() {
   if (!text) return
   if (!consultationId.value) return
 
-  // 演示模式下没有真实 ws 时，不发送到后端
+  // 检查 WebSocket 连接状态
   if (!wsRef.value || wsRef.value.readyState !== WebSocket.OPEN) {
-    ElMessage.warning('当前连接未就绪，正在重连或等待服务器恢复')
-    // 仍允许把消息先显示为“我发的”，以符合聊天体验
+    ElMessage.warning('连接未就绪，消息已保存到队列，连接恢复后自动发送')
+    // 仍允许把消息先显示为”我发的”，提升用户体验
     pushMessage({ content: text, isMe: true, time: formatTime() })
     draft.value = ''
-    // 尝试排队（如果未来重连成功，会发送）
+    // 将消息加入队列，等待重连后发送
     try {
       const msg = JSON.stringify({ msgType: 'text', content: text })
-      if (sendQueue.value.length > 10) sendQueue.value.shift()
+      // 队列最多保持 20 条消息，防止内存溢出
+      if (sendQueue.value.length > 20) sendQueue.value.shift()
       sendQueue.value.push(msg)
-    } catch {}
+    } catch (err) {
+      console.error('消息序列化失败:', err)
+    }
     scrollToBottom()
     return
   }
@@ -483,26 +537,36 @@ async function onSend() {
     pushMessage({ content: text, isMe: true, time: formatTime() })
     draft.value = ''
     scrollToBottom()
-  } catch (e) {
-    ElMessage.error('发送失败，已尝试重连')
+  } catch (sendErr) {
+    ElMessage.error('发送失败，已加入重发队列')
+    // 消息仍显示，但加入队列待重连
     pushMessage({ content: text, isMe: true, time: formatTime() })
     try {
       const msg = JSON.stringify({ msgType: 'text', content: text })
-      if (sendQueue.value.length > 10) sendQueue.value.shift()
+      if (sendQueue.value.length > 20) sendQueue.value.shift()
       sendQueue.value.push(msg)
-    } catch {}
+    } catch (err) {
+      console.error('消息加入队列失败:', err)
+    }
     scheduleReconnect()
+    draft.value = ''
   } finally {
     sending.value = false
   }
 }
 
 onMounted(() => {
-  // 初始状态不建立连接，直到选择医生后才会创建房间+ws
+  fetchDoctorList()
 })
 
 onBeforeUnmount(() => {
+  // 清理所有资源：关闭 WebSocket 连接、清除定时器、清空消息队列
   clearWsAndTimer()
+  // 如果离开页面时消息队列还有内容，可选地上报到日志系统
+  if (sendQueue.value.length > 0) {
+    console.warn('页面卸载时，仍有未发送的消息在队列中:', sendQueue.value.length)
+  }
+  sendQueue.value = []
 })
 </script>
 
@@ -541,6 +605,22 @@ onBeforeUnmount(() => {
   gap: 8px;
   font-weight: 900;
   color: #0f172a;
+}
+
+.panel-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doctor-subtitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.doctor-subtitle strong {
+  color: #409eff;
 }
 
 .status-wrap {
@@ -626,6 +706,10 @@ onBeforeUnmount(() => {
 
 .empty {
   margin-top: 10px;
+}
+
+.left-empty {
+  padding: 24px 8px;
 }
 
 .message-scroll {
